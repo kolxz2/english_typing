@@ -1,4 +1,5 @@
 export const VERSION = 1;
+export const SENTENCE_REPEATS = 3;
 export const normalize = text => text.replace(/[’‘]/g, "'");
 export const emptyMetrics = () => ({ attempts: 0, correct: 0, elapsedMs: 0 });
 export const tokens = text => [...text.matchAll(/\S+/gu)].map(m => ({ text: m[0], start: m.index, end: m.index + m[0].length }));
@@ -39,7 +40,7 @@ export function beginNext(state, corpus, random = Math.random) {
   const sentence = corpus.find(s => s.id === nextId);
   if (!sentence) throw new Error('Unknown sentence');
   const candidate = selectCandidate(sentence, state.wordStats);
-  state.current = { id: sentence.id, candidateToken: candidate.token, stage: 'word', repeats: 0,
+  state.current = { id: sentence.id, candidateToken: candidate.token, stage: 'word', repeats: 0, sentenceRepeats: 0,
     text: '', metrics: emptyMetrics(), drillMetrics: emptyMetrics() };
   return sentence;
 }
@@ -84,6 +85,11 @@ export function insertCharacter(state, sentence, character) {
   current.text += target[current.text.length];
   metrics.correct++; totals.correct++;
   if (current.stage === 'sentence' && current.text === target) {
+    current.sentenceRepeats++;
+    if (current.sentenceRepeats < SENTENCE_REPEATS) {
+      current.text = '';
+      return { accepted: true, repeated: true, complete: false };
+    }
     current.stage = 'done';
     state.completed++;
   }
@@ -142,6 +148,12 @@ export function restoreState(raw, corpus) {
         c.repeats < 0 || c.repeats > 15 || !validMetrics(c.metrics) || !validMetrics(c.drillMetrics) ||
         !getCandidate(s, sentence) || typeof c.text !== 'string') return null;
     if ((c.stage === 'word' && c.repeats >= 15) || (c.stage !== 'word' && c.repeats !== 15)) return null;
+    // Older saves contain a single pass for a finished sentence.
+    if (c.sentenceRepeats === undefined) c.sentenceRepeats = c.stage === 'done' ? 1 : 0;
+    if (!Number.isInteger(c.sentenceRepeats) || c.sentenceRepeats < 0 ||
+        (c.stage === 'word' && c.sentenceRepeats !== 0) ||
+        (c.stage === 'sentence' && c.sentenceRepeats >= SENTENCE_REPEATS) ||
+        (c.stage === 'done' && ![1, SENTENCE_REPEATS].includes(c.sentenceRepeats))) return null;
     const target = targetFor(s, sentence);
     if (!target.startsWith(c.text) || (c.stage === 'done' && c.text !== target) ||
         (c.stage === 'sentence' && c.text === target)) return null;

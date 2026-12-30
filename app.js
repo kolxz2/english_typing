@@ -1,5 +1,5 @@
 import { newState, beginNext, getCandidate, tokens, activeToken, insertCharacter, backspace,
-  confirmWord, addElapsed, accuracy, wpm, restoreState } from './engine.js';
+  confirmWord, addElapsed, accuracy, wpm, restoreState, SENTENCE_REPEATS } from './engine.js?v=2';
 
 const $ = id => document.getElementById(id);
 const STORE = 'word-by-word.v1';
@@ -113,8 +113,12 @@ function renderTyping() {
   });
 }
 
+function sentenceSpeed(c) {
+  const finished = c.sentenceRepeats * sentence.en.length;
+  return wpm(c.metrics, finished + (c.stage === 'sentence' ? c.text.length : 0));
+}
 function renderMetrics() {
-  const c = state.current, speed = wpm(c.metrics, c.stage === 'word' ? 0 : c.text.length);
+  const c = state.current, speed = sentenceSpeed(c);
   $('wpm').textContent = speed ?? '—'; $('accuracy').textContent = accuracy(c.metrics) ?? '—';
   $('completed-count').textContent = state.completed; $('word-count').textContent = state.repetitions;
 }
@@ -129,9 +133,9 @@ function render() {
   $('step-word').classList.toggle('active', isWord); $('step-word').classList.toggle('finished', !isWord);
   $('step-sentence').classList.toggle('active', !isWord);
   $('exercise-kicker').textContent = isWord ? 'ЗНАКОМСТВО СО СЛОВОМ' : isDone ? 'ПРЕДЛОЖЕНИЕ ГОТОВО' : 'ПЕЧАТАЙТЕ И СЛЕДИТЕ ЗА ПЕРЕВОДОМ';
-  $('repeat-counter').hidden = !isWord;
-  $('repeat-counter').replaceChildren(document.createTextNode(`${c.repeats} `));
-  const total = document.createElement('span'); total.textContent = '/ 15'; $('repeat-counter').append(total);
+  $('repeat-counter').hidden = isDone;
+  $('repeat-counter').replaceChildren(document.createTextNode(`${isWord ? c.repeats : c.sentenceRepeats} `));
+  const total = document.createElement('span'); total.textContent = isWord ? '/ 15' : `/ ${SENTENCE_REPEATS}`; $('repeat-counter').append(total);
   $('word-panel').hidden = !isWord; $('sentence-panel').hidden = isWord;
   $('word-target').textContent = candidate.word; $('word-translation').textContent = candidate.gloss;
   $('repeat-dots').replaceChildren();
@@ -141,7 +145,7 @@ function render() {
   }
   $('repeat-dots').setAttribute('aria-label', `${c.repeats} из 15 повторений`);
   $('input-area').hidden = isDone; $('completion').hidden = !isDone;
-  $('input-label').textContent = isWord ? 'Введите слово и нажмите пробел' : 'Напечатайте предложение целиком';
+  if (!isDone) $('input-label').textContent = isWord ? 'Введите слово и нажмите пробел' : `Напечатайте предложение целиком · повтор ${c.sentenceRepeats + 1} из ${SENTENCE_REPEATS}`;
   input.placeholder = isWord ? 'Начните печатать…' : 'Каждое слово — чуть ближе к английскому…';
   $('space-hint').hidden = !isWord;
   $('input-hint').textContent = isWord ? 'Смотрите на слово, а не на клавиши' : 'Ошибочный символ не вводится · Backspace — исправить';
@@ -150,7 +154,7 @@ function render() {
   $('keyboard').hidden = !state.keyboard; $('keyboard-tip').hidden = !state.keyboard;
   $('keyboard-toggle').textContent = state.keyboard ? 'Скрыть клавиатуру ⌃' : 'Показать клавиатуру ⌄';
   $('keyboard-toggle').setAttribute('aria-expanded', String(state.keyboard));
-  if (isDone) $('completion-summary').textContent = `${wpm(c.metrics, c.text.length) ?? 0} слов/мин · ${accuracy(c.metrics) ?? 100}% точности. Слово «${candidate.word}» повторено 15 раз.`;
+  if (isDone) $('completion-summary').textContent = `${sentenceSpeed(c) ?? 0} слов/мин · ${accuracy(c.metrics) ?? 100}% точности. Слово «${candidate.word}» повторено 15 раз. Повторений предложения — ${c.sentenceRepeats}.`;
   renderTyping(); renderMetrics();
 }
 
@@ -160,8 +164,12 @@ function typeCharacter(character) {
   flushClock(); if (clockStart === null) clockStart = performance.now();
   const result = insertCharacter(state, sentence, character);
   if (result.accepted) {
-    clearFeedback(); renderTyping(); renderMetrics();
-    if (result.complete) { clockStart = null; render(); $('next').focus({ preventScroll: true }); }
+    clearFeedback();
+    if (result.repeated || result.complete) {
+      clockStart = null;
+      render();
+      if (result.complete) $('next').focus({ preventScroll: true });
+    } else renderTyping();
   } else if (!result.ignored) feedback(result.cyrillic ? 'Переключите раскладку на английскую' : 'Не тот символ. Попробуйте ещё раз.');
   renderMetrics(); save();
 }

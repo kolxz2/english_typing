@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newState, beginNext, insertCharacter, confirmWord, backspace, activeToken,
-  restoreState, accuracy, wpm, addElapsed, selectCandidate } from '../engine.js';
+  SENTENCE_REPEATS, restoreState, accuracy, wpm, addElapsed, selectCandidate } from '../engine.js';
 
 const sentence = { id: '1', en: "We haven't decided yet.", ru: 'Мы ещё не решили.', level: 'B1',
   candidates: [{ token: 2, word: 'decided', gloss: 'решили' }, { token: 3, word: 'yet', gloss: 'ещё' }] };
@@ -29,6 +29,7 @@ test('reject mistakes, count them, allow backspace, and accept curly apostrophe'
   const state = setup(); drill(state);
   assert.equal(insertCharacter(state, sentence, 'Ц').cyrillic, true);
   type(state, 'We haven’t decided ye'); backspace(state); type(state, 'et.');
+  for (let i = 1; i < SENTENCE_REPEATS; i++) type(state, sentence.en);
   assert.equal(state.current.text, sentence.en); assert.equal(state.current.stage, 'done');
   assert.equal(state.completed, 1); insertCharacter(state, sentence, '.');
   assert.equal(state.completed, 1); assert.ok(accuracy(state.current.metrics) < 100);
@@ -38,7 +39,28 @@ test('case and punctuation are required', () => {
   const state = setup(); drill(state);
   assert.equal(insertCharacter(state, sentence, 'w').accepted, false);
   type(state, sentence.en.slice(0, -1)); assert.equal(state.current.stage, 'sentence');
-  type(state, '.'); assert.equal(state.current.stage, 'done');
+  type(state, '.');
+  assert.equal(state.current.sentenceRepeats, 1);
+  assert.equal(state.current.text, '');
+  assert.equal(state.completed, 0);
+});
+test('sentence repetitions survive reload, count once and reset for a new lesson', () => {
+  const state = setup(); drill(state);
+  delete state.current.sentenceRepeats;
+  const saved = restoreState(JSON.stringify(state), corpus);
+  for (let i = 1; i < SENTENCE_REPEATS; i++) {
+    type(saved, sentence.en);
+    assert.equal(saved.current.sentenceRepeats, i);
+    assert.equal(saved.completed, 0);
+  }
+  type(saved, 'We ');
+  const restored = restoreState(JSON.stringify(saved), corpus);
+  type(restored, sentence.en.slice(3));
+  assert.equal(restored.current.stage, 'done');
+  assert.equal(restored.completed, 1);
+  assert.equal(restored.current.metrics.correct, SENTENCE_REPEATS * sentence.en.length);
+  beginNext(restored, corpus);
+  assert.equal(restored.current.sentenceRepeats, 0);
 });
 test('word boundaries retain preceding word until space is entered', () => {
   assert.equal(activeToken(sentence, 0), 0); assert.equal(activeToken(sentence, 2), 0);
