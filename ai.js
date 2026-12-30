@@ -1,31 +1,50 @@
-import { tokens } from './engine.js?v=2';
+import { tokens } from './engine.js?v=3';
 
-export function makeAiSentence(lesson, level, id) {
-  const { en, ru, word, gloss, parts } = lesson ?? {};
-  if (!['B1', 'B2'].includes(level) || typeof id !== 'string' || !id.startsWith('ai-') ||
-      typeof en !== 'string' || en.length > 160 || !/^[A-Za-z0-9 ,.!?;:'"()-]+$/.test(en) ||
-      typeof ru !== 'string' || !ru.trim() || ru.length > 250 ||
-      typeof word !== 'string' || !/^[a-z][a-z'-]*$/i.test(word) ||
-      typeof gloss !== 'string' || !gloss.trim() || gloss.length > 80) {
-    throw new Error('Invalid lesson');
+export const AI_SENTENCE_COUNT = 3;
+export const AI_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+export const AI_TOPICS = {
+  Python: ['Python и бэкенд', 'REST APIs, SQL transactions, async tasks, testing, and latency troubleshooting'],
+  React: ['React и фронтенд', 'state, hooks, fetching, forms, errors, performance, and testing'],
+  DevOps: ['DevOps и эксплуатация', 'Docker, CI/CD, logs, metrics, migrations, and rollback'],
+  'System design': ['Системный дизайн', 'requirements, data modeling, caching, queues, scaling, and reliability'],
+  'Mobile development': ['Мобильная разработка', 'offline sync, navigation, app state, push notifications, and testing'],
+  'Customer integrations': ['Работа с заказчиками и интеграции', 'customer requirements, APIs, pilots, demos, and success criteria'],
+};
+
+function makeAiSentence(entry, level, id) {
+  const { en, ru, parts } = entry ?? {};
+  if (typeof en !== 'string' || en.length > 160 ||
+      !/^[A-Z][A-Za-z0-9 ,.!?;:'"()-]*[.!?]$/.test(en) || en.includes('  ') ||
+      typeof ru !== 'string' || !/[а-яё]/iu.test(ru) || ru !== ru.trim() || ru.length > 250) {
+    throw new Error('Invalid AI sentence');
   }
   const english = tokens(en);
-  const token = english.findIndex(item => item.text.replace(/^[^a-z]+|[^a-z]+$/gi, '') === word);
-  if (token < 0 || english.length < 3 || english.length > 20) throw new Error('Invalid practice word');
-  const russian = tokens(ru).map(item => item.text.toLowerCase().replace(/[.!?,]+$/g, ''));
+  if (english.length < 2 || english.length > 24) throw new Error('Invalid sentence length');
+  const normalizeRussian = word => word.toLowerCase().replace(/[^а-яё0-9-]/gu, '');
+  const russian = tokens(ru).map(item => normalizeRussian(item.text));
   const aligned = Array.isArray(parts) && parts.every(part => Array.isArray(part) &&
-    part.length === 2 && part.every(text => typeof text === 'string' && text.trim() && text.length <= 160)) &&
+    part.length === 2 && part.every(text => typeof text === 'string' && text.trim() === text && text.length > 0)) &&
     parts.map(part => part[0]).join(' ') === en;
   let start = 0;
-  const groups = aligned ? parts.map(([phrase, translation]) => {
+  const groups = aligned ? parts.map(([phrase, gloss]) => {
     const end = start + tokens(phrase).length;
-    const words = tokens(translation).map(item => item.text.toLowerCase().replace(/[.!?,]+$/g, ''));
-    const match = russian.findIndex((_, i) => words.every((text, j) => text && russian[i + j] === text));
-    const group = {
-      en: [start, end], ru: match < 0 ? [] : words.map((_, i) => match + i), gloss: translation,
-    };
+    const words = tokens(gloss).map(item => normalizeRussian(item.text));
+    const match = russian.findIndex((_, i) => words.every((word, j) => word && russian[i + j] === word));
+    const group = { en: [start, end], ru: match < 0 ? [] : words.map((_, i) => match + i), gloss };
     start = end;
     return group;
   }) : [{ en: [0, english.length], ru: [], gloss: '' }];
-  return { id, en, ru, level, groups, candidates: [{ token, word, gloss }] };
+  return { id, en, ru, level, groups };
+}
+
+export function makeAiLesson(saved) {
+  if (!saved || !AI_LEVELS.includes(saved.level) ||
+      typeof saved.id !== 'string' || !saved.id.startsWith('ai-')) throw new Error('Invalid AI lesson');
+  if (saved.lesson && !saved.sentences) return [makeAiSentence(saved.lesson, saved.level, saved.id)];
+  const { id, level, sentences } = saved;
+  if (!Array.isArray(sentences) || sentences.length !== AI_SENTENCE_COUNT) throw new Error('Invalid lesson size');
+  const generated = sentences.map((entry, index) => makeAiSentence(entry, level, `${id}-${index}`));
+  const distinct = new Set(generated.map(sentence => sentence.en.toLowerCase().replace(/[.!?]$/, '')));
+  if (distinct.size !== generated.length) throw new Error('Duplicate AI sentences');
+  return generated;
 }

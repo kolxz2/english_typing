@@ -1,21 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { SENTENCE_REPEATS, newState, beginNext, getCandidate, insertCharacter, confirmWord, restoreState, tokens } from '../engine.js';
+import { SENTENCE_REPEATS, newState, beginNext, insertCharacter, restoreState, tokens } from '../engine.js';
 
 const corpus = JSON.parse(readFileSync(new URL('../data/sentences.json', import.meta.url))).sentences;
 
-test('all 200 real sentences complete with repeated words and sentences and survive checkpoint restoration', () => {
+test('all 200 corpus sentences complete after five repetitions and survive checkpoint restoration', () => {
   const state = newState();
   const seen = new Set();
   for (let i = 0; i < 200; i++) {
     const sentence = beginNext(state, corpus);
     assert.ok(!seen.has(sentence.id)); seen.add(sentence.id);
-    const candidate = getCandidate(state, sentence);
-    for (let j = 0; j < 15; j++) {
-      for (const ch of candidate.word) assert.equal(insertCharacter(state, sentence, ch).accepted, true);
-      assert.equal(confirmWord(state, sentence), true);
-    }
     for (let j = 0; j < SENTENCE_REPEATS; j++) {
       for (const ch of sentence.en) assert.equal(insertCharacter(state, sentence, ch).accepted, true);
       assert.equal(state.current.sentenceRepeats, j + 1);
@@ -23,7 +18,7 @@ test('all 200 real sentences complete with repeated words and sentences and surv
     assert.equal(state.current.stage, 'done');
     assert.deepEqual(restoreState(JSON.stringify(state), corpus), state);
   }
-  assert.equal(state.completed, 200); assert.equal(state.repetitions, 3000);
+  assert.equal(state.completed, 200);
 });
 
 test('alignment covers every English token in order and every Russian token', () => {

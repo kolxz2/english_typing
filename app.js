@@ -1,10 +1,20 @@
-import { newState, beginNext, getCandidate, tokens, activeToken, insertCharacter, backspace,
-  confirmWord, addElapsed, accuracy, wpm, restoreState, SENTENCE_REPEATS } from './engine.js?v=2';
-import { makeAiSentence } from './ai.js';
+import { newState, beginNext, beginSentence, tokens, activeToken, insertCharacter, backspace,
+  addElapsed, accuracy, wpm, restoreState, SENTENCE_REPEATS } from './engine.js?v=3';
+import { AI_LEVELS, AI_SENTENCE_COUNT, AI_TOPICS, makeAiLesson } from './ai.js?v=1';
 
 const $ = id => document.getElementById(id);
 const STORE = 'word-by-word.v1';
-const AI_ENDPOINT = 'https://english-lessons-ai.kolxz2-english.workers.dev/generate';
+const AI_ENDPOINT = ['localhost', '127.0.0.1'].includes(location.hostname)
+  ? 'http://127.0.0.1:8787/generate'
+  : 'https://english-lessons-ai.kolxz2-english.workers.dev/generate';
+let aiSentences = [], lessonRequest;
+const lessonDialog = $('lesson-dialog');
+const lessonMode = $('lesson-mode');
+const lessonOptions = $('lesson-options');
+const aiKey = $('ai-key');
+const lessonStatus = $('lesson-status');
+for (const level of AI_LEVELS) $('ai-level').add(new Option(level, level));
+for (const [topic, [label]] of Object.entries(AI_TOPICS)) $('ai-topic').add(new Option(label, topic));
 let corpus = [], state, sentence, clockStart = null, canStore = true, feedbackTimer, ready = false;
 let sentenceBlocks = [], translationSpans = [];
 const input = $('typing-input');
@@ -32,9 +42,8 @@ function flushClock() {
 function pause() { if (!ready) return; flushClock(); clockStart = null; clearKeys(); save(); }
 function resume() {
   if (ready && !document.hidden && document.activeElement === input &&
-      state.current.stage !== 'done' && currentMetrics().attempts > 0 && clockStart === null) clockStart = performance.now();
+      state.current.stage !== 'done' && state.current.metrics.attempts > 0 && clockStart === null) clockStart = performance.now();
 }
-function currentMetrics() { return state.current.stage === 'word' ? state.current.drillMetrics : state.current.metrics; }
 function focusInput() { if (state.current.stage !== 'done') { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); } }
 function feedback(message, mistake = true) {
   clearTimeout(feedbackTimer);
@@ -78,7 +87,7 @@ function buildSentence() {
   });
   const sourceBox = $('current-sources'); sourceBox.replaceChildren();
   if (sentence.id.startsWith('ai-')) {
-    sourceBox.textContent = 'Этот урок сгенерирован ИИ.';
+    sourceBox.textContent = 'Предложение сгенерировано ИИ.';
     return;
   }
   for (const [label, source] of [['Английский оригинал', sentence.source.en], ['Русский перевод', sentence.source.ru]]) {
@@ -94,7 +103,6 @@ function renderTyping() {
   const current = state.current;
   input.value = current.text;
   input.setSelectionRange(current.text.length, current.text.length);
-  if (current.stage === 'word') return;
   const active = activeToken(sentence, current.text.length);
   const activeWord = tokens(sentence.en)[active];
   const selectedRu = new Set();
@@ -126,47 +134,34 @@ function sentenceSpeed(c) {
 function renderMetrics() {
   const c = state.current, speed = sentenceSpeed(c);
   $('wpm').textContent = speed ?? '—'; $('accuracy').textContent = accuracy(c.metrics) ?? '—';
-  $('completed-count').textContent = state.completed; $('word-count').textContent = state.repetitions;
+  $('completed-count').textContent = state.completed;
 }
 function render() {
-  const c = state.current, isWord = c.stage === 'word', isDone = c.stage === 'done';
-  const candidate = getCandidate(state, sentence);
+  const c = state.current, isDone = c.stage === 'done';
+  const aiIndex = aiSentences.indexOf(sentence);
+  const lessonDone = isDone && aiIndex >= 0 && aiIndex === aiSentences.length - 1;
   document.documentElement.dataset.theme = state.theme;
   $('theme-toggle').setAttribute('aria-label', `Включить ${state.theme === 'light' ? 'тёмную' : 'светлую'} тему`);
-  $('level').value = state.level;
-  $('corpus-count').textContent = `${corpus.filter(s => state.level === 'all' || s.level === state.level).length} фраз`;
+  $('corpus-count').textContent = aiIndex >= 0 ? 'Урок с ИИ' : 'Урок из базы';
   $('sentence-level').textContent = sentence.level;
-  $('step-word').classList.toggle('active', isWord); $('step-word').classList.toggle('finished', !isWord);
-  $('step-sentence').classList.toggle('active', !isWord);
-  $('exercise-kicker').textContent = isWord ? 'ЗНАКОМСТВО СО СЛОВОМ' : isDone ? 'ПРЕДЛОЖЕНИЕ ГОТОВО' : 'ПЕЧАТАЙТЕ И СЛЕДИТЕ ЗА ПЕРЕВОДОМ';
+  $('lesson-progress').textContent = aiIndex >= 0 ? `Предложение ${aiIndex + 1} из ${aiSentences.length}` : 'Предложение';
   $('repeat-counter').hidden = isDone;
-  $('repeat-counter').replaceChildren(document.createTextNode(`${isWord ? c.repeats : c.sentenceRepeats} `));
-  const total = document.createElement('span'); total.textContent = isWord ? '/ 15' : `/ ${SENTENCE_REPEATS}`; $('repeat-counter').append(total);
-  $('word-panel').hidden = !isWord; $('sentence-panel').hidden = isWord;
-  $('word-target').textContent = candidate.word; $('word-translation').textContent = candidate.gloss;
-  $('repeat-dots').replaceChildren();
-  for (let i = 0; i < 15; i++) {
-    const dot = document.createElement('span'); dot.className = `repeat-dot${i < c.repeats ? ' done' : i === c.repeats ? ' current' : ''}`;
-    $('repeat-dots').append(dot);
-  }
-  $('repeat-dots').setAttribute('aria-label', `${c.repeats} из 15 повторений`);
-  $('input-area').hidden = isDone; $('completion').hidden = !isDone;
-  if (!isDone) $('input-label').textContent = isWord ? 'Введите слово и нажмите пробел' : `Напечатайте предложение целиком · повтор ${c.sentenceRepeats + 1} из ${SENTENCE_REPEATS}`;
-  input.placeholder = isWord ? 'Начните печатать…' : 'Каждое слово — чуть ближе к английскому…';
-  $('space-hint').hidden = !isWord;
-  $('input-hint').textContent = isWord ? 'Смотрите на слово, а не на клавиши' : 'Ошибочный символ не вводится · Backspace — исправить';
-  $('phase-hint').replaceChildren(document.createTextNode(isWord ? '01 / 02' : '02 / 02'));
-  const phase = document.createElement('span'); phase.textContent = isWord ? 'Слово перед предложением' : 'Печать с пониманием'; $('phase-hint').append(phase);
+  $('repeat-done').textContent = c.sentenceRepeats;
+  $('repeat-total').textContent = SENTENCE_REPEATS;
+  $('input-area').hidden = isDone;
+  $('completion').hidden = !isDone;
+  $('input-label').textContent = `Напечатайте предложение целиком · повтор ${c.sentenceRepeats + 1} из ${SENTENCE_REPEATS}`;
+  $('completion-title').textContent = lessonDone ? 'Урок завершён' : 'Предложение готово';
+  $('next-label').textContent = lessonDone ? 'Новый урок' : 'Следующее предложение';
   $('keyboard').hidden = !state.keyboard; $('keyboard-tip').hidden = !state.keyboard;
   $('keyboard-toggle').textContent = state.keyboard ? 'Скрыть клавиатуру ⌃' : 'Показать клавиатуру ⌄';
   $('keyboard-toggle').setAttribute('aria-expanded', String(state.keyboard));
-  if (isDone) $('completion-summary').textContent = `${sentenceSpeed(c) ?? 0} слов/мин · ${accuracy(c.metrics) ?? 100}% точности. Слово «${candidate.word}» повторено 15 раз. Повторений предложения — ${c.sentenceRepeats}.`;
+  if (isDone) $('completion-summary').textContent = `${sentenceSpeed(c) ?? 0} слов/мин · ${accuracy(c.metrics) ?? 100}% точности · ${c.sentenceRepeats} повторений`;
   renderTyping(); renderMetrics();
 }
 
 function typeCharacter(character) {
   if (!ready || state.current.stage === 'done') return;
-  if (character === ' ' && state.current.stage === 'word') { submitWord(); return; }
   flushClock(); if (clockStart === null) clockStart = performance.now();
   const result = insertCharacter(state, sentence, character);
   if (result.accepted) {
@@ -179,15 +174,20 @@ function typeCharacter(character) {
   } else if (!result.ignored) feedback(result.cyrillic ? 'Переключите раскладку на английскую' : 'Не тот символ. Попробуйте ещё раз.');
   renderMetrics(); save();
 }
-function submitWord() {
-  flushClock();
-  if (confirmWord(state, sentence)) {
-    clearFeedback(); clockStart = null; render(); save(); focusInput();
-  } else feedback('Сначала напечатайте слово целиком.');
+function showSentence() {
+  buildSentence(); clearFeedback(); render(); save(); focusInput();
 }
 function next() {
-  pause(); sentence = beginNext(state, corpus); delete state.aiLesson;
-  buildSentence(); clearFeedback(); render(); save(); focusInput();
+  if (aiSentences.length) {
+    const following = aiSentences[aiSentences.indexOf(sentence) + 1];
+    if (!following) { openLesson(); return; }
+    pause();
+    sentence = beginSentence(state, following);
+  } else {
+    pause();
+    sentence = beginNext(state, corpus);
+  }
+  showSentence();
 }
 
 input.addEventListener('beforeinput', event => {
@@ -210,10 +210,6 @@ input.addEventListener('input', () => {
 });
 input.addEventListener('keydown', event => {
   if (event.key === 'Enter') event.preventDefault();
-  if (ready && event.key === ' ' && state.current.stage === 'word') {
-    event.preventDefault();
-    if (!event.repeat) submitWord();
-  }
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Delete'].includes(event.key)) event.preventDefault();
 });
 input.addEventListener('paste', event => { event.preventDefault(); feedback('Вставка не засчитывается — напечатайте текст самостоятельно.'); });
@@ -245,79 +241,117 @@ function clearKeys() { keys.forEach(key => key.classList.remove('pressed')); }
 document.addEventListener('keydown', event => {
   keys.get(event.code)?.classList.add('pressed');
   if (ready && state.current.stage === 'done' && event.key === 'Enter' && !event.repeat &&
-      !$('sources-dialog').open && (document.activeElement === document.body || document.activeElement === $('next'))) {
+      !$('sources-dialog').open && !lessonDialog.open && (document.activeElement === document.body || document.activeElement === $('next'))) {
     event.preventDefault(); next();
   }
 });
 document.addEventListener('keyup', event => keys.get(event.code)?.classList.remove('pressed'));
 $('next').addEventListener('click', next);
-$('new-lesson').addEventListener('click', () => {
-  const c = state.current;
-  if (c.stage !== 'done' && (c.repeats || c.text || c.drillMetrics.attempts) &&
-      !window.confirm('Начать новый урок? Прогресс текущего задания сбросится. Общая статистика сохранится.')) {
-    focusInput();
+function updateLessonMode() {
+  const useAi = lessonMode.value === 'ai';
+  $('corpus-level-field').hidden = useAi;
+  $('ai-fields').hidden = !useAi;
+  aiKey.required = useAi;
+  lessonStatus.textContent = '';
+}
+
+function openLesson() {
+  pause();
+  lessonMode.value = aiSentences.length ? 'ai' : 'corpus';
+  $('level').value = state.level;
+  $('ai-level').value = state.aiLesson?.level ?? (state.level === 'all' ? 'B2' : state.level);
+  if (Object.hasOwn(AI_TOPICS, state.aiLesson?.topic)) $('ai-topic').value = state.aiLesson.topic;
+  updateLessonMode();
+  lessonDialog.showModal();
+}
+
+$('new-lesson').addEventListener('click', openLesson);
+lessonMode.addEventListener('change', updateLessonMode);
+function closeLesson() {
+  lessonRequest?.abort();
+  lessonRequest = null;
+  lessonOptions.disabled = false;
+  lessonDialog.close();
+}
+$('lesson-close').addEventListener('click', closeLesson);
+lessonDialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeLesson();
+});
+$('lesson-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (lessonRequest || !lessonDialog.open) return;
+  const useAi = lessonMode.value === 'ai';
+  if (useAi && !aiKey.value.trim()) {
+    lessonStatus.textContent = 'Введите ключ доступа к ИИ.';
+    aiKey.focus();
     return;
   }
-  next();
+  const current = state.current;
+  const unfinished = (current.stage !== 'done' && current.metrics.attempts > 0) ||
+    (aiSentences.length > 0 && (current.stage !== 'done' || sentence !== aiSentences.at(-1)));
+  if (unfinished && !window.confirm('Заменить текущий урок? Общая статистика сохранится.')) return;
+
+  if (!useAi) {
+    const level = $('level').value;
+    if (level !== state.level) state.queue = [];
+    state.level = level;
+    delete state.aiLesson;
+    aiSentences = [];
+    closeLesson();
+    next();
+    return;
+  }
+
+  const controller = new AbortController();
+  lessonRequest = controller;
+  lessonOptions.disabled = true;
+  lessonStatus.textContent = 'Генерируем три предложения…';
+  const level = $('ai-level').value, topic = $('ai-topic').value;
+  try {
+    const response = await fetch(AI_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + aiKey.value.trim() },
+      body: JSON.stringify({ topic, level, count: AI_SENTENCE_COUNT }),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
+    });
+    if (!lessonDialog.open || controller.signal.aborted) return;
+    if (response.status === 401) {
+      lessonStatus.textContent = 'Ключ доступа не принят. Проверьте его и попробуйте снова.';
+      return;
+    }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!lessonDialog.open || controller.signal.aborted) return;
+    if (data.lesson && !data.sentences) {
+      lessonStatus.textContent = 'Сервис ИИ нужно обновить для уроков из нескольких предложений.';
+      return;
+    }
+    const lesson = { id: 'ai-' + crypto.randomUUID(), level, topic, sentences: data.sentences };
+    const generated = makeAiLesson(lesson);
+    state.aiLesson = lesson;
+    aiSentences = generated;
+    sentence = beginSentence(state, generated[0]);
+    closeLesson();
+    showSentence();
+  } catch (error) {
+    if (!lessonDialog.open || controller.signal.aborted) return;
+    console.error('AI lesson:', error);
+    lessonStatus.textContent = 'Не удалось получить урок. Попробуйте ещё раз.';
+  } finally {
+    if (lessonRequest === controller) {
+      lessonRequest = null;
+      lessonOptions.disabled = false;
+    }
+  }
 });
 $('keyboard-toggle').addEventListener('click', () => { state.keyboard = !state.keyboard; render(); save(); });
 $('theme-toggle').addEventListener('click', () => {
   if (!ready) return;
   state.theme = state.theme === 'light' ? 'dark' : 'light'; render(); save();
 });
-$('level').addEventListener('change', () => {
-  pause(); state.level = $('level').value; state.queue = []; next();
-});
 $('sources-open').addEventListener('click', () => { pause(); $('sources-dialog').showModal(); });
 $('sources-close').addEventListener('click', () => $('sources-dialog').close());
-$('ai-open').addEventListener('click', () => {
-  pause();
-  $('ai-status').textContent = '';
-  $('ai-dialog').showModal();
-});
-$('ai-close').addEventListener('click', () => $('ai-dialog').close());
-$('ai-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const dialog = $('ai-dialog');
-  const button = $('ai-generate');
-  const status = $('ai-status');
-  const level = state.level === 'all' ? 'B2' : state.level;
-  const current = state.current;
-  if (current.stage !== 'done' && (current.repeats || current.text || current.drillMetrics.attempts) &&
-      !window.confirm('Заменить текущий урок? Общая статистика сохранится.')) return;
-  button.disabled = $('ai-open').disabled = true;
-  status.textContent = 'Генерируем урок…';
-  try {
-    const response = await fetch(AI_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + $('ai-key').value.trim() },
-      body: JSON.stringify({ topic: $('ai-topic').value, level }),
-      signal: AbortSignal.timeout(45000),
-    });
-    if (response.status === 401) {
-      status.textContent = 'Проверьте ключ доступа.';
-      return;
-    }
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const { lesson } = await response.json();
-    if (!dialog.open || state.current !== current) return;
-    const id = 'ai-' + crypto.randomUUID();
-    const generated = makeAiSentence(lesson, level, id);
-    const practice = { ...state, queue: [id] };
-    beginNext(practice, [generated]);
-    pause();
-    state.current = practice.current;
-    state.aiLesson = { lesson, level, id };
-    sentence = generated;
-    dialog.close();
-    buildSentence(); clearFeedback(); render(); save(); focusInput();
-  } catch (error) {
-    console.error('AI lesson:', error);
-    status.textContent = 'Не удалось получить урок. Повторите попытку позже.';
-  } finally {
-    button.disabled = $('ai-open').disabled = false;
-  }
-});
 $('sources-dialog').addEventListener('click', event => { if (event.target === $('sources-dialog')) {
   const bounds = event.target.getBoundingClientRect();
   if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) event.target.close();
@@ -335,21 +369,20 @@ async function load() {
     let raw = null;
     try { raw = localStorage.getItem(STORE); }
     catch { canStore = false; storageNotice('Хранилище браузера недоступно. Прогресс этой практики не сохранится после закрытия страницы.'); }
-    let generated;
-    try {
-      const saved = JSON.parse(raw)?.aiLesson;
-      if (saved) generated = makeAiSentence(saved.lesson, saved.level, saved.id);
-    } catch { /* Ignore an invalid saved AI lesson. */ }
-    const available = generated ? [...corpus, generated] : corpus;
-    state = restoreState(raw, available);
+    try { aiSentences = makeAiLesson(JSON.parse(raw)?.aiLesson); }
+    catch { aiSentences = []; }
+    state = restoreState(raw, corpus, aiSentences);
     if (!state) {
       if (raw) storageNotice('Сохранение устарело или повреждено. Начата новая практика.');
       state = newState();
       state.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       sentence = beginNext(state, corpus);
-    } else sentence = available.find(s => s.id === state.current.id);
+    } else sentence = [...corpus, ...aiSentences].find(s => s.id === state.current.id);
+    if (!aiSentences.includes(sentence)) {
+      aiSentences = [];
+      delete state.aiLesson;
+    }
     ready = true; buildSentence(); render(); save();
-    $('ai-open').disabled = false;
     if (!canStore) $('save-label').textContent = 'Без сохранения';
     $('loading').hidden = true; $('trainer').hidden = false;
   } catch (error) {

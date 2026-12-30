@@ -1,0 +1,11 @@
+name = "english-lessons-ai"
+main = "index.mjs"
+compatibility_date = "2026-01-01"
+
+[ai]
+binding = "AI"
+
+[vars]
+MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+SITE_ORIGIN = "https://kolxz2.github.io"
+# Store the personal practice password as the PRACTICE_KEY Worker secret.
