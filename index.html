@@ -8,13 +8,13 @@
   <title>Word by word — английский через печать</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css?v=2">
-  <script type="module" src="./app.js?v=3"></script>
+  <script type="module" src="./app.js?v=4"></script>
 </head>
 <body>
   <div class="shell">
     <header class="header">
       <a class="brand" href="./" aria-label="Word by word — главная"><span class="brand-icon">w<span>·</span></span><span>word by word<span class="brand-caption">АНГЛИЙСКИЙ ЧЕРЕЗ ПЕЧАТЬ</span></span></a>
-      <nav aria-label="Настройки"><button class="text-button" id="sources-open">Источники <span aria-hidden="true">↗</span></button><button class="icon-button" id="theme-toggle" aria-label="Включить тёмную тему" title="Сменить тему">◐</button></nav>
+      <nav aria-label="Настройки"><button class="text-button" id="ai-open" disabled>Урок с ИИ</button><button class="text-button" id="sources-open">Источники <span aria-hidden="true">↗</span></button><button class="icon-button" id="theme-toggle" aria-label="Включить тёмную тему" title="Сменить тему">◐</button></nav>
     </header>
 
     <main>
@@ -52,6 +52,15 @@
     <footer><span>Немного каждый день — и слова становятся своими.</span><span>Сделано для вдумчивой практики <span class="footer-dot">●</span></span></footer>
   </div>
 
-  <dialog id="sources-dialog"><div class="dialog-heading"><h2>Слова с историей</h2><button id="sources-close" class="icon-button" aria-label="Закрыть источники">×</button></div><p>Английские предложения и прямые русские переводы — из открытого корпуса <a href="https://tatoeba.org/" target="_blank" rel="noopener noreferrer">Tatoeba</a>. Пословные пояснения, соответствия и уровни сложности подготовлены для этого тренажёра. Уровни B1/B2 — редакционная оценка, не сертификация CEFR.</p><p>Тексты используются по <a href="https://creativecommons.org/licenses/by/2.0/fr/" target="_blank" rel="noopener noreferrer">CC BY 2.0 FR</a> (либо CC0, если указано для оригинала). Контекстные пояснения не являются дословным переводом каждого английского слова.</p><div id="current-sources"></div><p><a href="./data/sentences.json" target="_blank" rel="noopener">Полная база и ссылки на оригиналы ↗</a></p><p class="dialog-note">Прогресс хранится только в этом браузере. Очистка данных сайта удалит его. Во время занятий внешние сервисы не вызываются.</p></dialog>
+  <dialog id="sources-dialog"><div class="dialog-heading"><h2>Слова с историей</h2><button id="sources-close" class="icon-button" aria-label="Закрыть источники">×</button></div><p>Английские предложения и прямые русские переводы — из открытого корпуса <a href="https://tatoeba.org/" target="_blank" rel="noopener noreferrer">Tatoeba</a>. Пословные пояснения, соответствия и уровни сложности подготовлены для этого тренажёра. Уровни B1/B2 — редакционная оценка, не сертификация CEFR.</p><p>Тексты используются по <a href="https://creativecommons.org/licenses/by/2.0/fr/" target="_blank" rel="noopener noreferrer">CC BY 2.0 FR</a> (либо CC0, если указано для оригинала). Контекстные пояснения не являются дословным переводом каждого английского слова.</p><div id="current-sources"></div><p><a href="./data/sentences.json" target="_blank" rel="noopener">Полная база и ссылки на оригиналы ↗</a></p><p class="dialog-note">Прогресс хранится только в этом браузере. Очистка данных сайта удалит его. Cloudflare Workers AI вызывается при выборе «Урок с ИИ».</p></dialog>
+  <dialog id="ai-dialog">
+    <div class="dialog-heading"><h2>Урок с ИИ</h2><button id="ai-close" class="icon-button" aria-label="Закрыть">×</button></div>
+    <form id="ai-form">
+      <p><label>Тема <select id="ai-topic"><option>Python</option><option>React</option><option>DevOps</option><option value="Customer integrations">Интеграции</option></select></label></p>
+      <p><label>Ключ доступа <input id="ai-key" type="password" required autocomplete="off"></label></p>
+      <button class="primary-button" id="ai-generate">Сгенерировать урок</button>
+      <p id="ai-status" role="status"></p>
+    </form>
+  </dialog>
 </body>
 </html>

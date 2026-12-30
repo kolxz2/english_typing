@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = ['index.html', 'styles.css', 'app.js', 'engine.js', 'favicon.svg', 'data/sentences.json', '.nojekyll']
+FILES = ['index.html', 'styles.css', 'app.js', 'ai.js', 'engine.js', 'favicon.svg', 'data/sentences.json', '.nojekyll']
 
 
 def main():
