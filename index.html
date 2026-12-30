@@ -7,8 +7,8 @@
   <meta name="description" content="Печатайте по-английски и понимайте каждое слово. Предложения Tatoeba, переводы и спокойная ежедневная практика.">
   <title>Word by word — английский через печать</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="./styles.css?v=2">
+  <script type="module" src="./app.js?v=2"></script>
 </head>
 <body>
   <div class="shell">
@@ -28,7 +28,7 @@
       <section id="load-error" class="error-card" hidden><h2>Не удалось загрузить предложения</h2><p>Проверьте соединение и попробуйте ещё раз. При локальном запуске откройте сайт через HTTP-сервер.</p><button id="retry" class="primary-button">Попробовать снова</button></section>
 
       <section id="trainer" aria-label="Тренажёр печати" hidden>
-        <div class="toolbar"><div class="practice-label"><span class="tiny-grid" aria-hidden="true">▦</span> Ваша практика <span id="corpus-count" class="pill"></span></div><label class="level-label" for="level">Уровень <select id="level"><option value="all">B1 + B2</option><option value="B1">B1 · Средний</option><option value="B2">B2 · Выше среднего</option></select></label></div>
+        <div class="toolbar"><div class="practice-label"><span class="tiny-grid" aria-hidden="true">▦</span> Ваша практика <span id="corpus-count" class="pill"></span></div><button id="new-lesson" class="primary-button">Новый урок</button><label class="level-label" for="level">Уровень <select id="level"><option value="all">B1 + B2</option><option value="B1">B1 · Средний</option><option value="B2">B2 · Выше среднего</option></select></label></div>
 
         <article class="practice-card">
           <div class="card-top"><div class="steps"><span id="step-word" class="step"><span>01</span> Разминка слова</span><i aria-hidden="true"></i><span id="step-sentence" class="step"><span>02</span> Предложение</span></div><span id="sentence-level" class="level-badge">B1</span></div>
@@ -37,7 +37,7 @@
             <section id="word-panel"><h2 id="word-target" lang="en"></h2><p id="word-translation"></p><div id="repeat-dots" class="repeat-dots" aria-label="Прогресс повторений"></div><p class="instruction">Напечатайте слово 15 раз. Каждое повторение закрепляет его в памяти.</p></section>
             <section id="sentence-panel" hidden><h2 class="sr-only">Напечатайте предложение</h2><div id="sentence-blocks" class="sentence-blocks" lang="en"></div><div class="translation"><span class="translation-label">СМЫСЛ ПРЕДЛОЖЕНИЯ</span><p id="full-translation" lang="ru"></p></div></section>
 
-            <div id="input-area" class="input-area"><label id="input-label" for="typing-input">Введите слово</label><div class="input-wrap"><input id="typing-input" type="text" lang="en" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="input-hint feedback"><span id="enter-hint" class="enter-hint" aria-hidden="true">Enter ↵</span></div><div class="input-bottom"><span id="input-hint">Смотрите на слово, а не на клавиши</span><span id="feedback" role="status" aria-live="polite"></span></div></div>
+            <div id="input-area" class="input-area"><label id="input-label" for="typing-input">Введите слово</label><div class="input-wrap"><input id="typing-input" type="text" lang="en" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="input-hint feedback"><span id="space-hint" class="enter-hint" aria-hidden="true">Пробел</span></div><div class="input-bottom"><span id="input-hint">Смотрите на слово, а не на клавиши</span><span id="feedback" role="status" aria-live="polite"></span></div></div>
 
             <section id="completion" class="completion" hidden aria-live="polite"><div><span class="complete-icon" aria-hidden="true">✓</span><h2>Ещё одна мысль по-английски.</h2><p id="completion-summary"></p></div><button id="next" class="primary-button">Следующее предложение <span aria-hidden="true">→</span></button><p class="completion-hint">или нажмите Enter</p></section>
           </div>

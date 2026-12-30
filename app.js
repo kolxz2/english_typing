@@ -141,9 +141,9 @@ function render() {
   }
   $('repeat-dots').setAttribute('aria-label', `${c.repeats} из 15 повторений`);
   $('input-area').hidden = isDone; $('completion').hidden = !isDone;
-  $('input-label').textContent = isWord ? 'Введите слово и нажмите Enter' : 'Напечатайте предложение целиком';
+  $('input-label').textContent = isWord ? 'Введите слово и нажмите пробел' : 'Напечатайте предложение целиком';
   input.placeholder = isWord ? 'Начните печатать…' : 'Каждое слово — чуть ближе к английскому…';
-  $('enter-hint').hidden = !isWord;
+  $('space-hint').hidden = !isWord;
   $('input-hint').textContent = isWord ? 'Смотрите на слово, а не на клавиши' : 'Ошибочный символ не вводится · Backspace — исправить';
   $('phase-hint').replaceChildren(document.createTextNode(isWord ? '01 / 02' : '02 / 02'));
   const phase = document.createElement('span'); phase.textContent = isWord ? 'Слово перед предложением' : 'Печать с пониманием'; $('phase-hint').append(phase);
@@ -156,6 +156,7 @@ function render() {
 
 function typeCharacter(character) {
   if (!ready || state.current.stage === 'done') return;
+  if (character === ' ' && state.current.stage === 'word') { submitWord(); return; }
   flushClock(); if (clockStart === null) clockStart = performance.now();
   const result = insertCharacter(state, sentence, character);
   if (result.accepted) {
@@ -164,9 +165,7 @@ function typeCharacter(character) {
   } else if (!result.ignored) feedback(result.cyrillic ? 'Переключите раскладку на английскую' : 'Не тот символ. Попробуйте ещё раз.');
   renderMetrics(); save();
 }
-function enter() {
-  if (state.current.stage === 'done') { next(); return; }
-  if (state.current.stage !== 'word') return;
+function submitWord() {
   flushClock();
   if (confirmWord(state, sentence)) {
     clearFeedback(); clockStart = null; render(); save(); focusInput();
@@ -181,7 +180,6 @@ input.addEventListener('beforeinput', event => {
   if (!event.cancelable) return; // Process these once, in the mobile input fallback.
   event.preventDefault();
   if (event.inputType === 'deleteContentBackward') { backspace(state); clearFeedback(); renderTyping(); save(); return; }
-  if (event.inputType === 'insertLineBreak' || event.inputType === 'insertParagraph') { enter(); return; }
   if (event.inputType === 'insertText' && event.data && [...event.data].length === 1) typeCharacter(event.data);
   else if (event.inputType.startsWith('insert')) feedback('Печатайте по одному символу — без вставки и автозамены.');
 });
@@ -196,7 +194,11 @@ input.addEventListener('input', () => {
   renderTyping(); save();
 });
 input.addEventListener('keydown', event => {
-  if (event.key === 'Enter') { event.preventDefault(); if (!event.repeat) enter(); }
+  if (event.key === 'Enter') event.preventDefault();
+  if (ready && event.key === ' ' && state.current.stage === 'word') {
+    event.preventDefault();
+    if (!event.repeat) submitWord();
+  }
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Delete'].includes(event.key)) event.preventDefault();
 });
 input.addEventListener('paste', event => { event.preventDefault(); feedback('Вставка не засчитывается — напечатайте текст самостоятельно.'); });
@@ -234,6 +236,15 @@ document.addEventListener('keydown', event => {
 });
 document.addEventListener('keyup', event => keys.get(event.code)?.classList.remove('pressed'));
 $('next').addEventListener('click', next);
+$('new-lesson').addEventListener('click', () => {
+  const c = state.current;
+  if (c.stage !== 'done' && (c.repeats || c.text || c.drillMetrics.attempts) &&
+      !window.confirm('Начать новый урок? Прогресс текущего задания сбросится. Общая статистика сохранится.')) {
+    focusInput();
+    return;
+  }
+  next();
+});
 $('keyboard-toggle').addEventListener('click', () => { state.keyboard = !state.keyboard; render(); save(); });
 $('theme-toggle').addEventListener('click', () => {
   if (!ready) return;
