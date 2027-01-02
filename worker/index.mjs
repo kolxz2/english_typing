@@ -60,11 +60,14 @@ export default {
     const makePrompt = subject => count === 1
       ? `Create one sentence about ${subject}. ${shared} Also include "word" (one useful word copied from the sentence without punctuation) and "gloss" (its contextual Russian translation). Return only one JSON object.`
       : `Create ${count} distinct, standalone sentences about ${subject} for technical English typing practice. Use one listed aspect per sentence in order. Describe concrete situations specific to this topic, with varied openings. ${shared} Return only a JSON object with a "sentences" array containing exactly ${count} objects. Do not include drills or vocabulary lists.`;
+    const example = input.level === "B2" && count === 3
+      ? ' Match the length and structure of this example object, using new content for each requested aspect: {"en":"We split the upload into smaller chunks because large files kept timing out.","ru":"Мы разбили загрузку на части поменьше, потому что при передаче больших файлов постоянно истекало время ожидания.","parts":[["We split","Мы разбили"],["the upload","загрузку"],["into smaller chunks","на части поменьше"],["because large files","потому что большие файлы"],["kept timing out.","постоянно превышали время ожидания."]]}'
+      : "";
     let repeated = false;
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const aspects = chooseAspects(input.topic, count);
-        const prompt = makePrompt(`${input.topic} (${aspects.join(", ")})`);
+        const prompt = makePrompt(`${input.topic} (${aspects.join(", ")})`) + example;
         const result = await env.AI.run(env.MODEL, {
           messages: [{ role: "user", content: prompt }],
           max_tokens: count === 1 ? 450 : 1500,
