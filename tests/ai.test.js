@@ -13,7 +13,8 @@ async function generate(history, answers, topic = 'React', level = 'B2') {
     SITE_ORIGIN: 'https://example.org', PRACTICE_KEY: 'test',
     AI: { run: async (_, { messages }) => {
       prompts.push(messages[0].content);
-      return { response: JSON.stringify({ sentences: entries(answers[prompts.length - 1]) }) };
+      const answer = answers[prompts.length - 1];
+      return { response: Array.isArray(answer) ? JSON.stringify({ sentences: entries(answer) }) : answer };
     } },
   };
   const request = new Request('https://example.org/generate', {
@@ -57,6 +58,19 @@ test('requests without history still retry duplicates within a lesson', async ()
   const result = await generate(undefined, [[old, old, fresh[0]], fresh]);
   assert.equal(result.status, 200);
   assert.equal(result.prompts.length, 2);
+});
+
+test('invalid JSON and incomplete lessons are retried before returning a valid lesson', async () => {
+  const result = await generate([], ['{', [old], fresh], 'System design');
+  assert.equal(result.status, 200);
+  assert.equal(result.prompts.length, 3);
+  assert.deepEqual(result.data.sentences, entries(fresh));
+});
+
+test('three unusable responses produce a generation error', async () => {
+  const result = await generate([], ['', 'invalid', [old]]);
+  assert.equal(result.status, 502);
+  assert.equal(result.prompts.length, 3);
 });
 
 test('history stays bounded and reloading does not evict older sentences', () => {

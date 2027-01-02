@@ -11,7 +11,7 @@ const difficulty = {
   A1: "very short present-tense sentences with everyday words and at most one essential technical term",
   A2: "short sentences about routine tasks with simple connectors",
   B1: "clear sentences about familiar technical tasks, with basic reasons or results",
-  B2: "natural interview sentences that explain a technical decision, problem, or trade-off",
+  B2: "12 to 20 words per sentence. Explain a concrete change and why it was needed. Use active verbs and specific technical details. Avoid generic openings like Generally, Initially or Often",
   C1: "precise interview sentences with varied clause structures and nuanced technical vocabulary",
   C2: "idiomatic, nuanced interview sentences with precise technical language and natural complex syntax",
 };
@@ -60,6 +60,7 @@ export default {
     const makePrompt = subject => count === 1
       ? `Create one sentence about ${subject}. ${shared} Also include "word" (one useful word copied from the sentence without punctuation) and "gloss" (its contextual Russian translation). Return only one JSON object.`
       : `Create ${count} distinct, standalone sentences about ${subject} for technical English typing practice. Use one listed aspect per sentence in order. Describe concrete situations specific to this topic, with varied openings. ${shared} Return only a JSON object with a "sentences" array containing exactly ${count} objects. Do not include drills or vocabulary lists.`;
+    let repeated = false;
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const aspects = chooseAspects(input.topic, count);
@@ -68,18 +69,21 @@ export default {
           messages: [{ role: "user", content: prompt }],
           max_tokens: count === 1 ? 450 : 1500,
         });
-        if (!result?.response?.trim()) return reply(502, { error: "Empty AI response" });
-        const data = JSON.parse(result.response.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""));
-        if (count === 1) return reply(200, { lesson: data });
-        const lesson = { id: "ai-response", level: input.level, sentences: data.sentences };
         try {
-          makeAiLesson(lesson, history);
+          const raw = result?.response;
+          if (!raw) continue;
+          const data = typeof raw === "string"
+            ? JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""))
+            : raw;
+          if (count === 1) return reply(200, { lesson: data });
+          makeAiLesson({ id: "ai-response", level: input.level, sentences: data?.sentences }, history);
           return reply(200, { sentences: data.sentences });
         } catch (error) {
-          if (!(error instanceof DuplicateSentenceError)) throw error;
+          if (error instanceof DuplicateSentenceError) repeated = true;
         }
       }
-      return reply(409, { error: "Repeated sentences" });
+      return repeated ? reply(409, { error: "Repeated sentences" })
+        : reply(502, { error: "Invalid AI response" });
     } catch (error) {
       console.error("Workers AI request failed", error.message);
       return reply(502, { error: "Generation failed. Check model availability and quota." });

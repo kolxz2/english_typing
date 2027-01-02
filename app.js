@@ -304,6 +304,7 @@ $('lesson-form').addEventListener('submit', async event => {
   }
 
   const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
   lessonRequest = controller;
   lessonOptions.disabled = true;
   lessonStatus.textContent = 'Генерируем три предложения…';
@@ -313,7 +314,7 @@ $('lesson-form').addEventListener('submit', async event => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + aiKey.value.trim() },
       body: JSON.stringify({ topic, level, count: AI_SENTENCE_COUNT, history: state.aiHistory }),
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
+      signal: controller.signal,
     });
     if (!lessonDialog.open || controller.signal.aborted) return;
     if (response.status === 401) {
@@ -321,6 +322,10 @@ $('lesson-form').addEventListener('submit', async event => {
       return;
     }
     if (response.status === 409) throw new DuplicateSentenceError();
+    if (response.status === 502) {
+      lessonStatus.textContent = 'Сервис ИИ не смог подготовить урок (502). Попробуйте ещё раз.';
+      return;
+    }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     if (!lessonDialog.open || controller.signal.aborted) return;
@@ -337,14 +342,21 @@ $('lesson-form').addEventListener('submit', async event => {
     closeLesson();
     showSentence();
   } catch (error) {
-    if (!lessonDialog.open || controller.signal.aborted) return;
+    if (!lessonDialog.open || lessonRequest !== controller) return;
+    if (controller.signal.aborted) {
+      lessonStatus.textContent = 'Сервис ИИ не ответил за 45 секунд. Попробуйте ещё раз.';
+      return;
+    }
     if (error instanceof DuplicateSentenceError) {
       lessonStatus.textContent = 'ИИ повторил знакомые фразы. Попробуйте ещё раз.';
       return;
     }
     console.error('AI lesson:', error);
-    lessonStatus.textContent = 'Не удалось получить урок. Попробуйте ещё раз.';
+    lessonStatus.textContent = error instanceof TypeError
+      ? 'Не удалось связаться с сервисом ИИ. Проверьте подключение к сети.'
+      : 'Не удалось получить урок. ' + (error.message.startsWith('HTTP ') ? error.message : 'Обновите страницу и повторите попытку.');
   } finally {
+    clearTimeout(timeout);
     if (lessonRequest === controller) {
       lessonRequest = null;
       lessonOptions.disabled = false;
