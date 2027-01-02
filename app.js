@@ -1,6 +1,6 @@
 import { newState, beginNext, beginSentence, tokens, activeToken, insertCharacter, backspace,
   addElapsed, accuracy, wpm, restoreState, SENTENCE_REPEATS } from './engine.js?v=3';
-import { AI_LEVELS, AI_SENTENCE_COUNT, AI_TOPICS, makeAiLesson } from './ai.js?v=1';
+import { AI_LEVELS, AI_SENTENCE_COUNT, AI_TOPICS, makeAiLesson, rememberAiSentences, DuplicateSentenceError } from './ai.js?v=2';
 
 const $ = id => document.getElementById(id);
 const STORE = 'word-by-word.v1';
@@ -312,7 +312,7 @@ $('lesson-form').addEventListener('submit', async event => {
     const response = await fetch(AI_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + aiKey.value.trim() },
-      body: JSON.stringify({ topic, level, count: AI_SENTENCE_COUNT }),
+      body: JSON.stringify({ topic, level, count: AI_SENTENCE_COUNT, history: state.aiHistory }),
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
     });
     if (!lessonDialog.open || controller.signal.aborted) return;
@@ -320,6 +320,7 @@ $('lesson-form').addEventListener('submit', async event => {
       lessonStatus.textContent = 'Ключ доступа не принят. Проверьте его и попробуйте снова.';
       return;
     }
+    if (response.status === 409) throw new DuplicateSentenceError();
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     if (!lessonDialog.open || controller.signal.aborted) return;
@@ -328,7 +329,8 @@ $('lesson-form').addEventListener('submit', async event => {
       return;
     }
     const lesson = { id: 'ai-' + crypto.randomUUID(), level, topic, sentences: data.sentences };
-    const generated = makeAiLesson(lesson);
+    const generated = makeAiLesson(lesson, state.aiHistory);
+    state.aiHistory = rememberAiSentences(state.aiHistory, generated);
     state.aiLesson = lesson;
     aiSentences = generated;
     sentence = beginSentence(state, generated[0]);
@@ -336,6 +338,10 @@ $('lesson-form').addEventListener('submit', async event => {
     showSentence();
   } catch (error) {
     if (!lessonDialog.open || controller.signal.aborted) return;
+    if (error instanceof DuplicateSentenceError) {
+      lessonStatus.textContent = 'ИИ повторил знакомые фразы. Попробуйте ещё раз.';
+      return;
+    }
     console.error('AI lesson:', error);
     lessonStatus.textContent = 'Не удалось получить урок. Попробуйте ещё раз.';
   } finally {
@@ -382,6 +388,7 @@ async function load() {
       aiSentences = [];
       delete state.aiLesson;
     }
+    state.aiHistory = rememberAiSentences(state.aiHistory, aiSentences);
     ready = true; buildSentence(); render(); save();
     if (!canStore) $('save-label').textContent = 'Без сохранения';
     $('loading').hidden = true; $('trainer').hidden = false;

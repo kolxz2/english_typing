@@ -1,4 +1,11 @@
-import { AI_LEVELS, AI_SENTENCE_COUNT, AI_TOPICS, makeAiLesson } from "../ai.js";
+import { AI_LEVELS, AI_SENTENCE_COUNT, AI_TOPICS, AI_HISTORY_LIMIT, makeAiLesson, DuplicateSentenceError } from "../ai.js";
+
+function chooseAspects(topic, count) {
+  const aspects = AI_TOPICS[topic][1].split(/, (?:and )?/);
+  return Array.from({ length: count }, () => aspects.splice(Math.floor(Math.random() * aspects.length), 1)[0]);
+}
+
+const technicalLevel = "Write for a mid-level software developer who independently owns a feature or service. In each sentence, connect a specific action or decision to a concrete problem, constraint, or outcome. Avoid textbook definitions, generic claims, and company-wide strategy. Adjust only the wording and grammar to the English level, keeping the engineering task at mid-level.";
 
 const difficulty = {
   A1: "very short present-tense sentences with everyday words and at most one essential technical term",
@@ -44,24 +51,35 @@ export default {
     if (!AI_LEVELS.includes(input.level)) return reply(400, { error: "Invalid level" });
     const count = input.count ?? 1;
     if (count !== 1 && count !== AI_SENTENCE_COUNT) return reply(400, { error: "Invalid sentence count" });
-    const subject = `${input.topic} (${AI_TOPICS[input.topic][1]})`;
-    const shared = `Use ${input.level} English: ${difficulty[input.level]}. Use only common US keyboard characters in English. Start each English sentence with a capital letter and end with punctuation. Each must be at most 160 characters. Provide "en" (the English sentence), "ru" (its natural Russian translation), and "parts" (an array of [English phrase, Russian gloss] pairs; the English phrases joined by single spaces must match "en" exactly, including punctuation).`;
-    const prompt = count === 1
+    const history = input.history ?? [];
+    if (!Array.isArray(history) || history.length > AI_HISTORY_LIMIT ||
+        history.some(text => typeof text !== "string" || text.length > 160)) {
+      return reply(400, { error: "Invalid sentence history" });
+    }
+    const shared = `${technicalLevel} Use ${input.level} English: ${difficulty[input.level]}. Use only common US keyboard characters in English. Start each English sentence with a capital letter and end with punctuation. Each must be at most 24 words and 160 characters. Provide "en" (the English sentence), "ru" (its natural Russian translation), and "parts" (an array of [English phrase, Russian gloss] pairs; the English phrases joined by single spaces must match "en" exactly, including punctuation).`;
+    const makePrompt = subject => count === 1
       ? `Create one sentence about ${subject}. ${shared} Also include "word" (one useful word copied from the sentence without punctuation) and "gloss" (its contextual Russian translation). Return only one JSON object.`
-      : `Create ${count} distinct, standalone sentences about different aspects of ${subject} for technical English typing practice. ${shared} Return only a JSON object with a "sentences" array containing exactly ${count} objects. Do not include drills or vocabulary lists.`;
+      : `Create ${count} distinct, standalone sentences about ${subject} for technical English typing practice. Use one listed aspect per sentence in order. Describe concrete situations specific to this topic, with varied openings. ${shared} Return only a JSON object with a "sentences" array containing exactly ${count} objects. Do not include drills or vocabulary lists.`;
     try {
-      const result = await env.AI.run(env.MODEL, {
-        messages: [{
-          role: "user",
-          content: prompt,
-        }],
-        max_tokens: count === 1 ? 450 : 1500,
-      });
-      if (!result?.response?.trim()) return reply(502, { error: "Empty AI response" });
-      const data = JSON.parse(result.response.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""));
-      if (count === 1) return reply(200, { lesson: data });
-      makeAiLesson({ id: "ai-response", level: input.level, sentences: data.sentences });
-      return reply(200, { sentences: data.sentences });
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const aspects = chooseAspects(input.topic, count);
+        const prompt = makePrompt(`${input.topic} (${aspects.join(", ")})`);
+        const result = await env.AI.run(env.MODEL, {
+          messages: [{ role: "user", content: prompt }],
+          max_tokens: count === 1 ? 450 : 1500,
+        });
+        if (!result?.response?.trim()) return reply(502, { error: "Empty AI response" });
+        const data = JSON.parse(result.response.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""));
+        if (count === 1) return reply(200, { lesson: data });
+        const lesson = { id: "ai-response", level: input.level, sentences: data.sentences };
+        try {
+          makeAiLesson(lesson, history);
+          return reply(200, { sentences: data.sentences });
+        } catch (error) {
+          if (!(error instanceof DuplicateSentenceError)) throw error;
+        }
+      }
+      return reply(409, { error: "Repeated sentences" });
     } catch (error) {
       console.error("Workers AI request failed", error.message);
       return reply(502, { error: "Generation failed. Check model availability and quota." });
